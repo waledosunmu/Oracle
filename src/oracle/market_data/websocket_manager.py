@@ -10,6 +10,7 @@ Handles reconnection with exponential backoff: 1s, 2s, 4s, 8s, 16s, 30s (cap).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from datetime import UTC, datetime
 from math import ceil
@@ -17,9 +18,8 @@ from math import ceil
 import websockets
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
-from oracle.config import settings
 from oracle.logging import get_logger
-from oracle.market_data.market_state import MarketState, MarketStateManager
+from oracle.market_data.market_state import MarketStateManager
 
 log = get_logger(__name__)
 
@@ -82,11 +82,11 @@ class WebSocketConnection:
             ping_timeout=10,
             close_timeout=5,
         ) as ws:
-            # Subscribe to all token IDs on this connection
+            # Market-channel subscribe format (CLOB WSS):
+            #   {"assets_ids": [...], "type": "market"}
             subscribe_msg = json.dumps({
-                "type": "subscribe",
-                "markets": self.token_ids,
-                "channel": "market",
+                "assets_ids": self.token_ids,
+                "type": "market",
             })
             await ws.send(subscribe_msg)
             log.info(
@@ -98,41 +98,69 @@ class WebSocketConnection:
             async for message in ws:
                 if not self._running:
                     break
-                await self._handle_message(message)
+                await self._handle_frame(message)
 
-    async def _handle_message(self, raw: str) -> None:
+    async def _handle_frame(self, raw: str | bytes) -> None:
+        """A frame may contain a single event object or an array of events."""
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
             return
 
+        events = data if isinstance(data, list) else [data]
+        for event in events:
+            if isinstance(event, dict):
+                self._handle_event(event)
+
+    @staticmethod
+    def _parse_timestamp(raw_ts: object) -> datetime | None:
+        """Polymarket WSS timestamps are epoch milliseconds (as strings)."""
+        if not raw_ts:
+            return None
+        try:
+            value = float(raw_ts)
+        except (ValueError, TypeError):
+            return None
+        if value > 1e11:  # milliseconds (seconds would be ~1.7e9)
+            value /= 1000.0
+        try:
+            return datetime.fromtimestamp(value, tz=UTC)
+        except (ValueError, OSError, OverflowError):
+            return None
+
+    def _handle_event(self, data: dict) -> None:
         event_type = data.get("event_type") or data.get("type")
         if event_type is None:
             return
 
-        ts_raw = data.get("timestamp") or data.get("ts")
-        ts: datetime | None = None
-        if ts_raw:
-            try:
-                ts = datetime.fromtimestamp(float(ts_raw), tz=UTC)
-            except (ValueError, TypeError):
-                pass
+        ts = self._parse_timestamp(data.get("timestamp") or data.get("ts"))
+        token_id = data.get("asset_id") or data.get("token_id")
 
-        if event_type in ("price_change", "last_trade_price"):
-            token_id = data.get("asset_id") or data.get("token_id")
-            price_raw = data.get("price")
-            if token_id and price_raw is not None:
-                self.state_manager.on_price_event(token_id, float(price_raw), ts)
-
-        elif event_type in ("book", "book_update"):
-            token_id = data.get("asset_id") or data.get("token_id")
+        if event_type == "book":
+            # Full book snapshot — drives best bid/ask and the mid-price series.
             if token_id:
-                self.state_manager.on_book_event(
+                state = self.state_manager.on_book_event(
                     token_id,
-                    data.get("bids", []),
-                    data.get("asks", []),
+                    data.get("bids") or data.get("buys") or [],
+                    data.get("asks") or data.get("sells") or [],
                     ts,
                 )
+                if state is not None and state.bid and state.ask:
+                    # state.bid/ask are already YES-normalised, so report the
+                    # mid against the YES token to avoid double inversion.
+                    mid = round((state.bid + state.ask) / 2, 4)
+                    self.state_manager.on_price_event(state.yes_token_id, mid, ts)
+
+        elif event_type == "last_trade_price":
+            price_raw = data.get("price")
+            if token_id and price_raw is not None:
+                with contextlib.suppress(ValueError, TypeError):
+                    self.state_manager.on_trade_event(token_id, float(price_raw), ts)
+
+        elif event_type == "price_change":
+            # Order-book level changes. Without full book state these can't be
+            # applied incrementally; the next `book` snapshot refreshes state.
+            pass
 
     def stop(self) -> None:
         self._running = False
@@ -154,7 +182,11 @@ class WebSocketManager:
         self._tasks: list[asyncio.Task] = []
 
     async def start(self) -> None:
-        """Start WebSocket connections for all currently registered markets."""
+        """Start WebSocket connections for all currently registered markets.
+        No-op if connections are already running (use reload() to resubscribe)."""
+        if self._tasks:
+            return
+
         token_ids = self.state_manager.all_token_ids()
         if not token_ids:
             log.warning("ws_no_markets_registered")

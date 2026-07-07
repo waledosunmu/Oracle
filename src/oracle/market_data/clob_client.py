@@ -97,18 +97,6 @@ class ClobClient:
         self._base_url = (base_url or settings.polymarket_clob_host).rstrip("/")
         self._client: httpx.AsyncClient | None = None
 
-    def _auth_headers(self) -> dict[str, str]:
-        """L1 API key headers."""
-        if not settings.polymarket_api_key:
-            return {}
-        return {
-            "POLY_ADDRESS": "",  # filled by py-clob-client in L2 context
-            "POLY_SIGNATURE": "",
-            "POLY-API-KEY": settings.polymarket_api_key,
-            "POLY-API-SECRET": settings.polymarket_api_secret,
-            "POLY-API-PASSPHRASE": settings.polymarket_api_passphrase,
-        }
-
     async def __aenter__(self) -> ClobClient:
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
@@ -133,9 +121,10 @@ class ClobClient:
         reraise=True,
     )
     async def _get(self, path: str, params: dict | None = None) -> Any:
-        resp = await self.client.get(
-            path, params=params, headers=self._auth_headers()
-        )
+        # All endpoints used here are public (L0) — no auth headers needed.
+        # Authenticated L2 order placement (PRD 2) goes through
+        # py-clob-client-v2, not this client.
+        resp = await self.client.get(path, params=params)
         resp.raise_for_status()
         return resp.json()
 

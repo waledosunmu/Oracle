@@ -10,9 +10,9 @@ Monitors MarketStateManager for:
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Awaitable, Callable
 
 from oracle.config import settings
 from oracle.logging import get_logger

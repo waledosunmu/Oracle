@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import insert
 from oracle.config import settings
 from oracle.db import get_session
 from oracle.logging import get_logger
+from oracle.market_data.alert_engine import AlertEngine
 from oracle.market_data.clob_client import ClobClient
 from oracle.market_data.gamma_client import GammaClient
 from oracle.market_data.market_state import MarketStateManager
@@ -39,35 +40,42 @@ class MarketDataScheduler:
     def __init__(self) -> None:
         self.state_manager = MarketStateManager()
         self.ws_manager = WebSocketManager(self.state_manager)
+        self.alert_engine = AlertEngine(self.state_manager)
         self._tasks: list[asyncio.Task] = []
         self._running = False
 
     async def start(self) -> None:
-        """Start all market data tasks."""
+        """Start all market data tasks. Spawns background tasks and returns."""
         self._running = True
         log.info("market_data_scheduler_starting")
 
         # Initial market fetch before WebSocket connects
         await self._refresh_markets()
 
-        # Start WebSocket connections
+        # Start WebSocket connections and the alert dispatcher
         await self.ws_manager.start()
+        await self.alert_engine.start()
 
-        # Schedule recurring tasks
+        # Schedule recurring tasks + the tick persistence writer
         self._tasks = [
             asyncio.create_task(
                 self._run_every(
                     self._refresh_markets,
                     settings.market_metadata_refresh_seconds,
                     "market-metadata-refresh",
-                )
+                ),
+                name="market-metadata-refresh",
             ),
             asyncio.create_task(
                 self._run_every(
                     self._refresh_quality_scores,
                     settings.quality_score_refresh_seconds,
                     "quality-score-refresh",
-                )
+                ),
+                name="quality-score-refresh",
+            ),
+            asyncio.create_task(
+                self.state_manager.run_db_writer(), name="db-tick-writer"
             ),
         ]
         log.info("market_data_scheduler_started")
@@ -78,6 +86,8 @@ class MarketDataScheduler:
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._tasks.clear()
+        await self.alert_engine.stop()
         await self.ws_manager.stop()
         log.info("market_data_scheduler_stopped")
 
@@ -112,8 +122,21 @@ class MarketDataScheduler:
             return
 
         parsed = [GammaClient.parse_market(r) for r in raw_markets if r.get("id")]
-        # Filter out markets without token IDs (can't track prices)
-        tradeable = [m for m in parsed if m.get("token_ids")]
+        # Track only live, orderable markets with token IDs
+        tradeable = [
+            m
+            for m in parsed
+            if m.get("token_ids")
+            and m.get("active")
+            and not m.get("closed")
+            and m.get("accepting_orders")
+        ]
+
+        # Cap tracked markets — keep the highest-volume ones. Six WebSocket
+        # connections comfortably cover ~100 markets (200 tokens).
+        if len(tradeable) > settings.max_tracked_markets:
+            tradeable.sort(key=lambda m: m.get("volume") or 0.0, reverse=True)
+            tradeable = tradeable[: settings.max_tracked_markets]
 
         # Upsert into DB
         async with get_session() as session:
@@ -193,8 +216,8 @@ class MarketDataScheduler:
         if not markets:
             return
 
+        scores: list[tuple[str, int]] = []
         async with ClobClient() as clob:
-            updated = 0
             for market in markets:
                 token_ids = market.token_ids or {}
                 yes_token = token_ids.get("YES")
@@ -210,18 +233,19 @@ class MarketDataScheduler:
                     resolution_source=market.resolution_source,
                     description=market.description,
                 )
-
-                async with get_session() as session:
-                    await session.execute(
-                        text(
-                            "UPDATE markets SET market_quality_score = :score, "
-                            "updated_at = now() WHERE id = :id"
-                        ),
-                        {"score": components.total, "id": market.id},
-                    )
-                updated += 1
+                scores.append((market.id, components.total))
 
                 # Pace CLOB requests
                 await asyncio.sleep(0.1)
 
-        log.info("quality_scores_refreshed", count=updated)
+        async with get_session() as session:
+            for market_id, score in scores:
+                await session.execute(
+                    text(
+                        "UPDATE markets SET market_quality_score = :score, "
+                        "updated_at = now() WHERE id = :id"
+                    ),
+                    {"score": score, "id": market_id},
+                )
+
+        log.info("quality_scores_refreshed", count=len(scores))

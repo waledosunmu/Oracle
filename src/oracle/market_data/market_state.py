@@ -7,9 +7,9 @@ Updated on every WebSocket event. Also writes price ticks to TimescaleDB.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Callable
 
 from oracle.logging import get_logger
 
@@ -60,9 +60,11 @@ class MarketState:
             return None
         return (self.yes_price - self.price_24h_ago) / self.price_24h_ago
 
-    def update_price(self, price: float, ts: datetime | None = None) -> None:
-        self.yes_price = price
-        self.no_price = round(1.0 - price, 4) if price is not None else None
+    def update_price(self, yes_price: float, ts: datetime | None = None) -> None:
+        """Update the market's price. `yes_price` must already be YES-normalised
+        (callers convert NO-token prices via 1 - price before calling)."""
+        self.yes_price = yes_price
+        self.no_price = round(1.0 - yes_price, 4) if yes_price is not None else None
         self.last_updated_at = ts or datetime.now(UTC)
 
     def update_book(self, bid: float, ask: float, ts: datetime | None = None) -> None:
@@ -133,6 +135,9 @@ class MarketStateManager:
         """Register a callback: cb(market_id, old_price, new_price)."""
         self._alert_callbacks.append(cb)
 
+    def _token_side(self, state: MarketState, token_id: str) -> str:
+        return "YES" if token_id == state.yes_token_id else "NO"
+
     def on_price_event(
         self,
         token_id: str,
@@ -140,49 +145,74 @@ class MarketStateManager:
         ts: datetime | None = None,
     ) -> MarketState | None:
         """
-        Handle incoming price_change WebSocket event.
-        Updates state, records history, fires alert callbacks, queues DB write.
+        Handle an incoming price for a token (mid-price derived from book
+        snapshots). Normalises NO-token prices to the YES side, updates state,
+        records history, fires alert callbacks, and queues a DB tick.
         """
         state = self.get_by_token(token_id)
         if state is None:
             return None
 
+        side = self._token_side(state, token_id)
+        yes_price = round(1.0 - price, 4) if side == "NO" else price
+
         old_price = state.yes_price
-        state.update_price(price, ts)
+        if old_price is not None and yes_price == old_price:
+            # No change — refresh the timestamp but skip history/DB/alerts.
+            state.last_updated_at = ts or datetime.now(UTC)
+            return state
+
+        state.update_price(yes_price, ts)
 
         now = ts or datetime.now(UTC)
 
-        # Maintain price history ring buffer (keep last 24h)
+        # Maintain price history ring buffer (keep last 24h, YES-normalised)
         history = self._price_history.setdefault(state.market_id, [])
-        history.append((now, price))
+        history.append((now, yes_price))
         cutoff = now.timestamp() - 86400  # 24h
         self._price_history[state.market_id] = [
             (t, p) for t, p in history if t.timestamp() > cutoff
         ]
         self._update_historical_prices(state)
 
-        # Queue tick for DB persistence (non-blocking)
+        # Queue tick for DB persistence (non-blocking; raw token price + side)
         try:
             self._db_write_queue.put_nowait(
                 {
                     "market_id": state.market_id,
                     "token_id": token_id,
                     "price": price,
-                    "side": "YES" if token_id == state.yes_token_id else "NO",
+                    "side": side,
                     "timestamp": now,
                 }
             )
         except asyncio.QueueFull:
             log.warning("db_write_queue_full", market_id=state.market_id)
 
-        # Fire alert callbacks
+        # Fire alert callbacks (YES-normalised prices)
         if old_price is not None:
             for cb in self._alert_callbacks:
                 try:
-                    cb(state.market_id, old_price, price)
+                    cb(state.market_id, old_price, yes_price)
                 except Exception as exc:
                     log.error("alert_callback_error", error=str(exc))
 
+        return state
+
+    def on_trade_event(
+        self,
+        token_id: str,
+        price: float,
+        ts: datetime | None = None,
+    ) -> MarketState | None:
+        """Handle a last_trade_price event — updates the YES-normalised
+        last trade price without touching the mid-price series."""
+        state = self.get_by_token(token_id)
+        if state is None:
+            return None
+        side = self._token_side(state, token_id)
+        state.last_trade_price = round(1.0 - price, 4) if side == "NO" else price
+        state.last_updated_at = ts or datetime.now(UTC)
         return state
 
     def on_book_event(
@@ -192,14 +222,21 @@ class MarketStateManager:
         asks: list[dict],
         ts: datetime | None = None,
     ) -> MarketState | None:
-        """Handle incoming book_update WebSocket event."""
+        """Handle an incoming book snapshot. A NO-token book is converted to
+        the YES side (yes_bid = 1 - no_ask, yes_ask = 1 - no_bid)."""
         state = self.get_by_token(token_id)
         if state is None:
             return None
 
-        best_bid = max((float(b["price"]) for b in bids), default=None)
-        best_ask = min((float(a["price"]) for a in asks), default=None)
+        try:
+            best_bid = max((float(b["price"]) for b in bids), default=None)
+            best_ask = min((float(a["price"]) for a in asks), default=None)
+        except (KeyError, TypeError, ValueError):
+            return state
+
         if best_bid and best_ask:
+            if self._token_side(state, token_id) == "NO":
+                best_bid, best_ask = round(1.0 - best_ask, 4), round(1.0 - best_bid, 4)
             state.update_book(best_bid, best_ask, ts)
 
         return state
@@ -221,3 +258,56 @@ class MarketStateManager:
         state.price_1h_ago = price_at(3600)
         state.price_4h_ago = price_at(14400)
         state.price_24h_ago = price_at(86400)
+
+    # ── Tick persistence ──────────────────────────────────────────────────────
+
+    async def run_db_writer(
+        self,
+        batch_size: int = 500,
+        flush_interval_seconds: float = 2.0,
+    ) -> None:
+        """
+        Drain the tick queue and batch-insert into the price_ticks hypertable.
+        Runs until cancelled; flushes any buffered ticks on cancellation.
+        """
+        # Imported here to keep this module importable without DB config.
+        from oracle.db import get_session
+        from oracle.models import PriceTick
+
+        log.info("db_tick_writer_started")
+        buffer: list[dict] = []
+
+        async def flush() -> None:
+            nonlocal buffer
+            if not buffer:
+                return
+            batch, buffer = buffer, []
+            try:
+                async with get_session() as session:
+                    session.add_all(PriceTick(**row) for row in batch)
+                log.debug("price_ticks_persisted", count=len(batch))
+            except Exception as exc:
+                log.error(
+                    "price_tick_persist_failed", error=str(exc), dropped=len(batch)
+                )
+
+        while True:
+            try:
+                item = await asyncio.wait_for(
+                    self._db_write_queue.get(), timeout=flush_interval_seconds
+                )
+                buffer.append(item)
+                while len(buffer) < batch_size:
+                    try:
+                        buffer.append(self._db_write_queue.get_nowait())
+                    except asyncio.QueueEmpty:
+                        break
+            except TimeoutError:
+                pass
+            except asyncio.CancelledError:
+                await flush()
+                log.info("db_tick_writer_stopped")
+                raise
+
+            if buffer:
+                await flush()

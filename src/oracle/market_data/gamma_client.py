@@ -9,6 +9,7 @@ handles pagination, and upserts into the markets table.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime
 from typing import Any
 
@@ -19,16 +20,6 @@ from oracle.config import settings
 from oracle.logging import get_logger
 
 log = get_logger(__name__)
-
-# Source reliability by signal source (used in signal processing too)
-CATEGORY_TAG_MAP = {
-    "technology": "technology",
-    "business": "business",
-    "economics": "economics",
-    "finance": "finance",
-    "fed": "fed",
-    "crypto": "crypto",
-}
 
 
 class GammaClient:
@@ -74,27 +65,48 @@ class GammaClient:
         self,
         categories: list[str] | None = None,
         page_size: int = 100,
+        max_pages_per_category: int = 2,
     ) -> list[dict]:
         """
-        Fetch all active markets across configured categories.
-        Paginates automatically until all markets retrieved.
-        Returns list of raw market dicts from the API.
+        Fetch the highest-volume active markets per configured category via
+        /events, deduplicated by market id (a market may carry several tags).
+
+        Goes through /events because /markets silently ignores `tag_slug`
+        (verified live 2026-07-07 — every tag returns the same global list).
+        Events respect the tag filter and embed full market objects.
+        Ordered server-side by volume descending, so a couple of pages per
+        category are enough — the tracked-market cap keeps the top N anyway.
+        (Gamma also rejects deep pagination: offsets beyond ~2000 return 422.)
         """
         cats = categories or settings.market_categories
-        all_markets: list[dict] = []
+        by_id: dict[str, dict] = {}
 
         for category in cats:
             offset = 0
-            while True:
+            for _ in range(max_pages_per_category):
                 params = {
                     "active": "true",
                     "closed": "false",
                     "tag_slug": category,
+                    "order": "volume",
+                    "ascending": "false",
                     "limit": page_size,
                     "offset": offset,
                 }
                 try:
-                    data = await self._get("/markets", params=params)
+                    data = await self._get("/events", params=params)
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code == 422:
+                        # Pagination depth cap reached — treat as end of results.
+                        log.debug("gamma_pagination_end", category=category, offset=offset)
+                    else:
+                        log.error(
+                            "gamma_fetch_failed",
+                            category=category,
+                            offset=offset,
+                            error=str(exc),
+                        )
+                    break
                 except httpx.HTTPError as exc:
                     log.error(
                         "gamma_fetch_failed",
@@ -104,30 +116,37 @@ class GammaClient:
                     )
                     break
 
-                if not data:
+                events = data if isinstance(data, list) else (data or {}).get("data", [])
+                if not events:
                     break
 
-                markets = data if isinstance(data, list) else data.get("data", [])
-                if not markets:
-                    break
-
-                all_markets.extend(markets)
+                new_markets = 0
+                for event in events:
+                    for market in event.get("markets") or []:
+                        market_id = market.get("id")
+                        if market_id is not None and str(market_id) not in by_id:
+                            # Gamma doesn't echo the tag we queried by — record
+                            # it (first tag wins for multi-tagged markets).
+                            market["_oracle_category"] = category
+                            by_id[str(market_id)] = market
+                            new_markets += 1
                 log.debug(
                     "gamma_page_fetched",
                     category=category,
                     offset=offset,
-                    count=len(markets),
+                    events=len(events),
+                    new_markets=new_markets,
                 )
 
-                if len(markets) < page_size:
+                if len(events) < page_size:
                     break  # last page
                 offset += page_size
 
-                # Polite pacing — stay well within 300 req/10s limit
+                # Polite pacing — stay well within 500 req/10s limit on /events
                 await asyncio.sleep(0.05)
 
-        log.info("gamma_markets_fetched", total=len(all_markets), categories=cats)
-        return all_markets
+        log.info("gamma_markets_fetched", total=len(by_id), categories=cats)
+        return list(by_id.values())
 
     async def fetch_market(self, market_id: str) -> dict | None:
         """Fetch a single market by ID."""
@@ -167,6 +186,23 @@ class GammaClient:
         return all_events
 
     @staticmethod
+    def _json_list(value: Any) -> list:
+        """Gamma encodes some list fields (clobTokenIds, outcomes) as JSON strings."""
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return []
+        return value if isinstance(value, list) else []
+
+    @staticmethod
+    def _to_float(value: Any) -> float | None:
+        try:
+            return float(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
     def parse_market(raw: dict) -> dict:
         """
         Normalise a raw Gamma API market dict into our schema shape.
@@ -179,25 +215,44 @@ class GammaClient:
             except ValueError:
                 end_date = None
 
-        # Extract YES/NO token IDs
-        tokens = raw.get("tokens", [])
+        # Extract YES/NO token IDs.
+        # Gamma returns `clobTokenIds` + `outcomes`, each as a JSON-encoded
+        # string (e.g. '["1234...", "5678..."]' / '["Yes", "No"]').
+        # A `tokens` array of {outcome, token_id} objects is the CLOB API
+        # shape — accepted here as a fallback for callers that pass it.
         token_ids: dict = {}
-        for token in tokens:
-            outcome = token.get("outcome", "").upper()
-            if outcome in ("YES", "NO"):
-                token_ids[outcome] = token.get("token_id") or token.get("tokenId")
+        clob_token_ids = GammaClient._json_list(
+            raw.get("clobTokenIds") or raw.get("clob_token_ids")
+        )
+        if clob_token_ids:
+            outcomes = [str(o).upper() for o in GammaClient._json_list(raw.get("outcomes"))]
+            for i, token_id in enumerate(clob_token_ids):
+                outcome = outcomes[i] if i < len(outcomes) else ""
+                if outcome in ("YES", "NO"):
+                    token_ids[outcome] = str(token_id)
+            if not token_ids and len(clob_token_ids) == 2:
+                # Binary market with non-Yes/No labels — Polymarket convention
+                # is [yes-side, no-side] ordering.
+                token_ids = {"YES": str(clob_token_ids[0]), "NO": str(clob_token_ids[1])}
+        else:
+            for token in raw.get("tokens") or []:
+                outcome = str(token.get("outcome", "")).upper()
+                if outcome in ("YES", "NO"):
+                    token_ids[outcome] = token.get("token_id") or token.get("tokenId")
 
         return {
-            "id": raw.get("id") or raw.get("conditionId"),
+            "id": str(raw.get("id") or raw.get("conditionId") or ""),
             "question": raw.get("question", ""),
             "description": raw.get("description"),
-            "category": raw.get("category") or raw.get("tag_slug"),
+            "category": raw.get("_oracle_category") or raw.get("category") or raw.get("tag_slug"),
             "slug": raw.get("slug"),
             "end_date": end_date,
-            "volume": raw.get("volume"),
-            "liquidity": raw.get("liquidity"),
+            "volume": GammaClient._to_float(raw.get("volume")),
+            "liquidity": GammaClient._to_float(raw.get("liquidity")),
             "neg_risk": bool(raw.get("negRisk") or raw.get("neg_risk")),
-            "tick_size": float(raw.get("minimumTickSize") or raw.get("tick_size") or 0.01),
+            "tick_size": GammaClient._to_float(
+                raw.get("orderPriceMinTickSize") or raw.get("minimumTickSize")
+            ) or 0.01,
             "token_ids": token_ids or None,
             "resolution_source": raw.get("resolutionSource") or raw.get("resolution_source"),
             "active": bool(raw.get("active", True)),
