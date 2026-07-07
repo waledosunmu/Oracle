@@ -66,11 +66,22 @@ def test_is_tradeable_threshold():
 
 def test_score_in_range():
     for fn_args in [
-        dict(volume=200_000, liquidity=50_000, order_book=_deep_book(),
-             end_date=datetime.now(UTC) + timedelta(days=30),
-             resolution_source="AP", description="Resolves YES if confirmed."),
-        dict(volume=500, liquidity=200, order_book=_thin_book(),
-             end_date=None, resolution_source=None, description="Maybe."),
+        dict(
+            volume=200_000,
+            liquidity=50_000,
+            order_book=_deep_book(),
+            end_date=datetime.now(UTC) + timedelta(days=30),
+            resolution_source="AP",
+            description="Resolves YES if confirmed.",
+        ),
+        dict(
+            volume=500,
+            liquidity=200,
+            order_book=_thin_book(),
+            end_date=None,
+            resolution_source=None,
+            description="Maybe.",
+        ),
     ]:
         components = compute_quality_score(**fn_args)
         assert 0 <= components.total <= 100, f"Score {components.total} out of range"

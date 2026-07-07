@@ -60,8 +60,8 @@ def test_single_estimate_passthrough(ensemble):
 
 
 def test_weighted_average_two_models(ensemble):
-    est1 = _make_estimate(0.60, 0.90, model="llama3")   # high confidence
-    est2 = _make_estimate(0.80, 0.10, model="qwen2")    # low confidence
+    est1 = _make_estimate(0.60, 0.90, model="llama3")  # high confidence
+    est2 = _make_estimate(0.80, 0.10, model="qwen2")  # low confidence
 
     result = ensemble.process(_make_raw_signal(), _make_match(), 0.50, [est1, est2])
     assert result is not None
@@ -71,7 +71,7 @@ def test_weighted_average_two_models(ensemble):
 
 def test_disagreement_flag(ensemble):
     est1 = _make_estimate(0.20, 0.80, model="a")
-    est2 = _make_estimate(0.80, 0.80, model="b")   # 60pp spread > 15pp threshold
+    est2 = _make_estimate(0.80, 0.80, model="b")  # 60pp spread > 15pp threshold
 
     result = ensemble.process(_make_raw_signal(), _make_match(), 0.50, [est1, est2])
     assert result is not None
@@ -91,7 +91,7 @@ def test_priced_in_majority_vote(ensemble):
 
 
 def test_is_actionable_happy_path(ensemble):
-    est = _make_estimate(0.80, 0.85)   # 30pp edge at 0.50 price, well above any threshold
+    est = _make_estimate(0.80, 0.85)  # 30pp edge at 0.50 price, well above any threshold
     result = ensemble.process(_make_raw_signal(), _make_match(), 0.50, [est])
     assert result is not None
     # is_actionable depends on settings.edge_threshold; just verify the structure

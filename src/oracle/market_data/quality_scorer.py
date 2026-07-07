@@ -24,16 +24,16 @@ from oracle.market_data.clob_client import OrderBook
 log = get_logger(__name__)
 
 MIN_QUALITY_SCORE = 40
-MIN_AUTHENTICATED_VOLUME = 50_000   # $50K for deep liquidity (PRD 3 WD-001)
+MIN_AUTHENTICATED_VOLUME = 50_000  # $50K for deep liquidity (PRD 3 WD-001)
 
 
 @dataclass
 class QualityComponents:
     authentic_volume_score: float  # 0-30
-    book_depth_score: float        # 0-25
-    spread_score: float            # 0-20
+    book_depth_score: float  # 0-25
+    spread_score: float  # 0-20
     resolution_clarity_score: float  # 0-15
-    time_to_expiry_score: float    # 0-10
+    time_to_expiry_score: float  # 0-10
     total: int
 
     def as_dict(self) -> dict:
@@ -110,13 +110,13 @@ def compute_quality_score(
     spread_score = 0.0
     if order_book is not None and order_book.spread_pct is not None:
         s = order_book.spread_pct
-        if s <= 0.01:       # ≤ 1%
+        if s <= 0.01:  # ≤ 1%
             spread_score = 20.0
-        elif s <= 0.02:     # ≤ 2%
+        elif s <= 0.02:  # ≤ 2%
             spread_score = 15.0
-        elif s <= 0.03:     # ≤ 3%
+        elif s <= 0.03:  # ≤ 3%
             spread_score = 10.0
-        elif s <= 0.05:     # ≤ 5%
+        elif s <= 0.05:  # ≤ 5%
             spread_score = 5.0
         # > 5% = 0
 
@@ -146,25 +146,19 @@ def compute_quality_score(
         now = datetime.now(UTC)
         days_remaining = (end_date - now).total_seconds() / 86400
         if days_remaining < 0:
-            expiry_score = 0.0    # already expired
+            expiry_score = 0.0  # already expired
         elif days_remaining <= 1:
-            expiry_score = 2.0    # expiring imminently — avoid
+            expiry_score = 2.0  # expiring imminently — avoid
         elif days_remaining <= 7:
-            expiry_score = 8.0    # sweet spot: enough time to trade
+            expiry_score = 8.0  # sweet spot: enough time to trade
         elif days_remaining <= 30:
-            expiry_score = 10.0   # ideal window
+            expiry_score = 10.0  # ideal window
         elif days_remaining <= 90:
             expiry_score = 7.0
         else:
-            expiry_score = 5.0    # too far out — limited signal
+            expiry_score = 5.0  # too far out — limited signal
 
-    total = int(
-        auth_vol_score
-        + depth_score
-        + spread_score
-        + clarity_score
-        + expiry_score
-    )
+    total = int(auth_vol_score + depth_score + spread_score + clarity_score + expiry_score)
     total = min(total, 100)
 
     return QualityComponents(

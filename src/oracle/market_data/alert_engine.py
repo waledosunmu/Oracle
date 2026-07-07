@@ -26,7 +26,7 @@ AlertHandler = Callable[["PriceAlert"], Awaitable[None]]
 @dataclass
 class PriceAlert:
     market_id: str
-    alert_type: str          # "price_move" | "liquidity_drop" | "spread_spike"
+    alert_type: str  # "price_move" | "liquidity_drop" | "spread_spike"
     old_value: float
     new_value: float
     change_pct: float
@@ -63,9 +63,7 @@ class AlertEngine:
 
     async def start(self) -> None:
         """Start the background alert processing loop."""
-        self._processing_task = asyncio.create_task(
-            self._process_alerts(), name="alert-engine"
-        )
+        self._processing_task = asyncio.create_task(self._process_alerts(), name="alert-engine")
         log.info("alert_engine_started", threshold_pct=self._threshold)
 
     async def stop(self) -> None:
@@ -73,9 +71,7 @@ class AlertEngine:
             self._processing_task.cancel()
             await asyncio.gather(self._processing_task, return_exceptions=True)
 
-    def _on_price_change(
-        self, market_id: str, old_price: float, new_price: float
-    ) -> None:
+    def _on_price_change(self, market_id: str, old_price: float, new_price: float) -> None:
         """
         Sync callback registered with MarketStateManager.
         Called on every price update — checks threshold and enqueues alert.

@@ -41,9 +41,7 @@ class BasketCopyTrader:
     async def stop(self) -> None:
         raise NotImplementedError
 
-    async def get_basket_signal(
-        self, basket_name: str, market_id: str
-    ) -> BasketTradeSignal | None:
+    async def get_basket_signal(self, basket_name: str, market_id: str) -> BasketTradeSignal | None:
         raise NotImplementedError
 
     async def rebalance_weights(self) -> None:

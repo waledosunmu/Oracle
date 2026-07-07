@@ -23,9 +23,10 @@ class WalletProfile:
 @dataclass
 class WalletSignal:
     """A trade action by a tracked smart-money wallet."""
+
     wallet_address: str
     market_id: str
-    direction: str      # "YES" or "NO"
+    direction: str  # "YES" or "NO"
     size_usdc: float
     price: float
     confidence_multiplier: float  # based on wallet tier

@@ -74,9 +74,7 @@ class MarketDataScheduler:
                 ),
                 name="quality-score-refresh",
             ),
-            asyncio.create_task(
-                self.state_manager.run_db_writer(), name="db-tick-writer"
-            ),
+            asyncio.create_task(self.state_manager.run_db_writer(), name="db-tick-writer"),
         ]
         log.info("market_data_scheduler_started")
 
@@ -185,9 +183,7 @@ class MarketDataScheduler:
             if yes_token:
                 existing = self.state_manager.get(market_data["id"])
                 if existing is None:
-                    self.state_manager.register_market(
-                        market_data["id"], yes_token, no_token
-                    )
+                    self.state_manager.register_market(market_data["id"], yes_token, no_token)
                     new_count += 1
 
         elapsed = (datetime.now(UTC) - start).total_seconds()

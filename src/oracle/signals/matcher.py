@@ -73,9 +73,7 @@ class SignalMatcher:
     # Embedding refresh
     # ------------------------------------------------------------------
 
-    async def refresh_embeddings(
-        self, markets: list[dict]
-    ) -> None:
+    async def refresh_embeddings(self, markets: list[dict]) -> None:
         """
         Called by the scheduler after a market metadata refresh.
 

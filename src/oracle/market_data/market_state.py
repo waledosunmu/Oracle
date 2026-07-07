@@ -25,7 +25,7 @@ class MarketState:
     no_token_id: str | None = None
 
     # Prices
-    yes_price: float | None = None       # latest YES mid price
+    yes_price: float | None = None  # latest YES mid price
     no_price: float | None = None
     bid: float | None = None
     ask: float | None = None
@@ -287,9 +287,7 @@ class MarketStateManager:
                     session.add_all(PriceTick(**row) for row in batch)
                 log.debug("price_ticks_persisted", count=len(batch))
             except Exception as exc:
-                log.error(
-                    "price_tick_persist_failed", error=str(exc), dropped=len(batch)
-                )
+                log.error("price_tick_persist_failed", error=str(exc), dropped=len(batch))
 
         while True:
             try:

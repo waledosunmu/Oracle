@@ -170,9 +170,7 @@ class LLMEstimator:
             log.warning("fast_screen_failed", error=str(exc))
             return 1.0
 
-    async def _estimate_with_model(
-        self, model: str, req: EstimationRequest
-    ) -> LLMEstimate | None:
+    async def _estimate_with_model(self, model: str, req: EstimationRequest) -> LLMEstimate | None:
         prompt = PROBABILITY_ESTIMATION_PROMPT.format(
             question=req.question,
             current_price=req.current_price,
@@ -190,9 +188,7 @@ class LLMEstimator:
             result = response.parsed_output
             if result is None:
                 raise ValueError("no parsed output (refusal or truncation)")
-            raw_text = next(
-                (b.text for b in response.content if b.type == "text"), ""
-            )
+            raw_text = next((b.text for b in response.content if b.type == "text"), "")
             return LLMEstimate(
                 model_name=model,
                 probability=result.probability,

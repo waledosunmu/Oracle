@@ -48,9 +48,17 @@ def _status(symbol: str, label: str, detail: str = "") -> None:
 
 
 EXPECTED_TABLES = {
-    "markets", "price_ticks", "signals", "calibration_log", "base_rates",
-    "trading_wallets", "positions", "tracked_wallets", "wallet_baskets",
-    "basket_members", "basket_signals",
+    "markets",
+    "price_ticks",
+    "signals",
+    "calibration_log",
+    "base_rates",
+    "trading_wallets",
+    "positions",
+    "tracked_wallets",
+    "wallet_baskets",
+    "basket_members",
+    "basket_signals",
 }
 
 
@@ -70,8 +78,7 @@ async def check_postgres() -> bool:
             # once passed this script — assert on real tables, not the stamp).
             tables_result = await conn.execute(
                 text(
-                    "SELECT table_name FROM information_schema.tables "
-                    "WHERE table_schema = 'public'"
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
                 )
             )
             tables = {row[0] for row in tables_result}
@@ -120,15 +127,11 @@ async def check_redis() -> bool:
 async def check_anthropic() -> bool:
     import os
 
-    key_configured = bool(
-        settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY")
-    )
+    key_configured = bool(settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY"))
     try:
         from anthropic import AsyncAnthropic
 
-        client = AsyncAnthropic(
-            api_key=settings.anthropic_api_key or None, timeout=15.0
-        )
+        client = AsyncAnthropic(api_key=settings.anthropic_api_key or None, timeout=15.0)
         model = await client.models.retrieve(settings.llm_primary_model)
         _status(OK, "Anthropic API", f"primary model: {model.id}")
         return True
@@ -137,8 +140,7 @@ async def check_anthropic() -> bool:
             _status(
                 WARN,
                 "Anthropic API",
-                "no ANTHROPIC_API_KEY set — signal estimation disabled "
-                "(market data still works)",
+                "no ANTHROPIC_API_KEY set — signal estimation disabled (market data still works)",
             )
             return True
         _status(FAIL, "Anthropic API", str(exc))
@@ -203,6 +205,7 @@ async def check_fred() -> bool:
 def check_sentence_transformers() -> bool:
     try:
         from sentence_transformers import SentenceTransformer  # noqa: F401
+
         _status(OK, "sentence-transformers importable")
         return True
     except ImportError as exc:

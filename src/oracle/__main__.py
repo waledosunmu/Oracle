@@ -59,9 +59,7 @@ async def run_prd1(stop_event: asyncio.Event, mode: str = "all") -> None:
             try:
                 await service.stop()
             except Exception as exc:
-                log.error(
-                    "service_stop_error", service=type(service).__name__, error=str(exc)
-                )
+                log.error("service_stop_error", service=type(service).__name__, error=str(exc))
 
 
 async def main() -> None:

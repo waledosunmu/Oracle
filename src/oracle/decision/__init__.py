@@ -46,7 +46,7 @@ class RiskCheckResult:
 @dataclass
 class ApprovedTrade:
     market_id: str
-    direction: str          # "YES" or "NO"
+    direction: str  # "YES" or "NO"
     size_usdc: float
     limit_price: float
     probability: float

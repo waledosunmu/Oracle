@@ -54,9 +54,7 @@ class WebSocketConnection:
             except (ConnectionClosed, WebSocketException, OSError) as exc:
                 if not self._running:
                     break
-                delay = BACKOFF_SEQUENCE[
-                    min(self._reconnect_attempts, len(BACKOFF_SEQUENCE) - 1)
-                ]
+                delay = BACKOFF_SEQUENCE[min(self._reconnect_attempts, len(BACKOFF_SEQUENCE) - 1)]
                 log.warning(
                     "ws_reconnecting",
                     conn_id=self.connection_id,
@@ -84,10 +82,12 @@ class WebSocketConnection:
         ) as ws:
             # Market-channel subscribe format (CLOB WSS):
             #   {"assets_ids": [...], "type": "market"}
-            subscribe_msg = json.dumps({
-                "assets_ids": self.token_ids,
-                "type": "market",
-            })
+            subscribe_msg = json.dumps(
+                {
+                    "assets_ids": self.token_ids,
+                    "type": "market",
+                }
+            )
             await ws.send(subscribe_msg)
             log.info(
                 "ws_subscribed",

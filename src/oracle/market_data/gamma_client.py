@@ -252,7 +252,8 @@ class GammaClient:
             "neg_risk": bool(raw.get("negRisk") or raw.get("neg_risk")),
             "tick_size": GammaClient._to_float(
                 raw.get("orderPriceMinTickSize") or raw.get("minimumTickSize")
-            ) or 0.01,
+            )
+            or 0.01,
             "token_ids": token_ids or None,
             "resolution_source": raw.get("resolutionSource") or raw.get("resolution_source"),
             "active": bool(raw.get("active", True)),

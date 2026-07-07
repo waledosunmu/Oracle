@@ -50,6 +50,7 @@ SOURCE_RELIABILITY: dict[str, float] = {
 @dataclass
 class RawSignal:
     """A signal before processing — straight from a source."""
+
     source: str
     # breaking_news | data_release | official_statement | analyst_opinion
     # | rumor | social_sentiment
@@ -121,9 +122,7 @@ class SignalQueue:
             return False
 
         # 3. Mark as seen (with TTL)
-        await redis.setex(
-            dedup_key, settings.signal_dedup_ttl_seconds, "1"
-        )
+        await redis.setex(dedup_key, settings.signal_dedup_ttl_seconds, "1")
 
         # 4. Increment rate counter (expire at end of current 1-hour window)
         pipe = redis.pipeline()

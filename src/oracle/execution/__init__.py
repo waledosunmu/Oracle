@@ -25,7 +25,7 @@ class PlacedOrder:
     order_id: str
     market_id: str
     token_id: str
-    side: str           # "BUY" (YES) or "SELL" (BUY NO)
+    side: str  # "BUY" (YES) or "SELL" (BUY NO)
     size: float
     limit_price: float
     status: OrderStatus = OrderStatus.PENDING

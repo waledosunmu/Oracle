@@ -76,9 +76,7 @@ class RSSFetcher:
             try:
                 await self._fetch_and_enqueue(name, url, signal_type)
             except Exception as exc:
-                log.warning(
-                    "rss_poll_error", feed=name, error=str(exc)
-                )
+                log.warning("rss_poll_error", feed=name, error=str(exc))
             await asyncio.sleep(interval)
 
     async def _fetch_and_enqueue(
@@ -148,6 +146,7 @@ class RSSFetcher:
             if t:
                 try:
                     import calendar
+
                     return datetime.fromtimestamp(calendar.timegm(t), tz=UTC)
                 except Exception:
                     pass

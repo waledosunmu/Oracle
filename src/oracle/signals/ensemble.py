@@ -44,12 +44,12 @@ class ProcessedSignal:
     # Ensemble output
     ensemble_probability: float = 0.0
     ensemble_confidence: float = 0.0
-    edge_vs_market: float = 0.0          # ensemble_probability – current_price
+    edge_vs_market: float = 0.0  # ensemble_probability – current_price
 
     # Review flags
     already_priced_in: bool = False
     requires_human_review: bool = False
-    model_disagreement: float = 0.0      # max spread across estimates
+    model_disagreement: float = 0.0  # max spread across estimates
 
     # Metadata
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -102,9 +102,7 @@ class SignalEnsemble:
         ensemble_prob, ensemble_conf = self._weighted_average(estimates)
         disagreement = self._max_spread(estimates)
         priced_in = self._any_priced_in(estimates)
-        requires_review = (
-            disagreement > settings.signal_llm_disagreement_threshold
-        )
+        requires_review = disagreement > settings.signal_llm_disagreement_threshold
 
         edge = ensemble_prob - current_price
 

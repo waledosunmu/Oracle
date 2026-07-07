@@ -24,7 +24,7 @@ class ThreatType(StrEnum):
 class ThreatSignal:
     market_id: str
     threat_type: ThreatType
-    severity: float     # 0.0 – 1.0
+    severity: float  # 0.0 – 1.0
     evidence: str
     recommend_pause: bool
 

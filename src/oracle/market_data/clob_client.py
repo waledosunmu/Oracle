@@ -26,7 +26,7 @@ log = get_logger(__name__)
 @dataclass
 class OrderBook:
     token_id: str
-    bids: list[dict]   # [{"price": float, "size": float}]
+    bids: list[dict]  # [{"price": float, "size": float}]
     asks: list[dict]
     timestamp: float | None = None
 

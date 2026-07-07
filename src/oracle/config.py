@@ -49,9 +49,7 @@ class OracleConfig(BaseSettings):
     telegram_bot_token: str = ""
     # NoDecode: skip pydantic-settings' JSON parsing so the comma-separated
     # env value (or empty string) reaches the validator as a raw string.
-    telegram_allowed_user_ids: Annotated[list[int], NoDecode] = Field(
-        default_factory=list
-    )
+    telegram_allowed_user_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
 
     # ── Anthropic (Claude) — LLM probability estimation ──────────────────────
     # Empty api key → the SDK resolves credentials from the environment
@@ -72,15 +70,15 @@ class OracleConfig(BaseSettings):
     # ── Signal Processing (PRD 1 §3) ──────────────────────────────────────────
     signal_rate_limit_per_hour: int = 60
     signal_dedup_ttl_seconds: int = 21600  # 6 hours
-    signal_match_threshold: float = 0.50   # cosine similarity for market matching
+    signal_match_threshold: float = 0.50  # cosine similarity for market matching
     # (calibrated for all-MiniLM-L6-v2 — relevant pairs score ~0.6, noise ≤0.36)
     signal_fast_screen_threshold: float = 0.30  # minimum fast-screen relevance to proceed
     signal_llm_disagreement_threshold: float = 0.15  # flag human review if >15pp spread
 
     # ── Market Data (PRD 1 §2) ────────────────────────────────────────────────
-    market_metadata_refresh_seconds: int = 300      # 5 min
-    quality_score_refresh_seconds: int = 1800       # 30 min
-    price_alert_threshold_pct: float = 0.03         # 3% move in <60s
+    market_metadata_refresh_seconds: int = 300  # 5 min
+    quality_score_refresh_seconds: int = 1800  # 30 min
+    price_alert_threshold_pct: float = 0.03  # 3% move in <60s
     orderbook_cache_ttl_seconds: int = 20
     max_tracked_markets: int = 100
     market_categories: list[str] = Field(
@@ -90,13 +88,13 @@ class OracleConfig(BaseSettings):
     # ── Trading — Risk Parameters (PRD 2 §2) ──────────────────────────────────
     trading_mode: Literal["manual", "semi_auto", "full_auto"] = "manual"
     bankroll_phase: Literal["phase_1", "phase_2", "phase_3"] = "phase_1"
-    max_single_market_exposure_pct: float = 0.05   # 5%
-    max_category_exposure_pct: float = 0.15        # 15%
-    max_daily_loss_pct: float = 0.03               # -3% → halt 24h
-    max_drawdown_pct: float = 0.15                 # -15% → halt, require manual restart
+    max_single_market_exposure_pct: float = 0.05  # 5%
+    max_category_exposure_pct: float = 0.15  # 15%
+    max_daily_loss_pct: float = 0.03  # -3% → halt 24h
+    max_drawdown_pct: float = 0.15  # -15% → halt, require manual restart
     min_order_usdc: float = 5.0
     kelly_fraction_mode: Literal["quarter", "half", "full"] = "quarter"
-    stop_loss_pct: float = 0.30                    # exit if position down 30%
+    stop_loss_pct: float = 0.30  # exit if position down 30%
     semi_auto_approval_timeout_seconds: int = 300  # 5 min timeout for Telegram approval
     max_open_positions_per_category: int = 5
 
@@ -132,7 +130,7 @@ class OracleConfig(BaseSettings):
     wallet_discovery_refresh_hours: int = 6
 
     # ── Basket (PRD 3 §4) ─────────────────────────────────────────────────────
-    basket_consensus_threshold: float = 0.80       # 80% basket agreement
+    basket_consensus_threshold: float = 0.80  # 80% basket agreement
     basket_min_wallets: int = 5
     basket_max_wallets: int = 10
     basket_min_classifier_confidence: float = 0.6

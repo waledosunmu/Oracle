@@ -33,6 +33,7 @@ from oracle.db import Base
 
 # ── PRD 1 — Market Data ───────────────────────────────────────────────────────
 
+
 class Market(Base):
     """Polymarket market metadata (from Gamma API). PRD 1 §2.1.1."""
 
@@ -57,9 +58,7 @@ class Market(Base):
     accepting_orders: Mapped[bool] = mapped_column(Boolean, default=True)
     market_quality_score: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        server_default=func.now(), onupdate=func.now()
-    )
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
     metadata_: Mapped[dict | None] = mapped_column("metadata", JSONB)
 
     __table_args__ = (
@@ -85,21 +84,18 @@ class PriceTick(Base):
     size: Mapped[float | None] = mapped_column(Numeric(18, 2))
     timestamp: Mapped[datetime] = mapped_column(primary_key=True)
 
-    __table_args__ = (
-        Index("idx_price_ticks_market", "market_id", "timestamp"),
-    )
+    __table_args__ = (Index("idx_price_ticks_market", "market_id", "timestamp"),)
 
 
 # ── PRD 1 — Signal Intelligence ───────────────────────────────────────────────
+
 
 class Signal(Base):
     """Ingested news/data signals and their processing state. PRD 1 §3."""
 
     __tablename__ = "signals"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     source: Mapped[str] = mapped_column(String(100), nullable=False)
     signal_type: Mapped[str] = mapped_column(String(30), nullable=False)
@@ -139,9 +135,7 @@ class CalibrationLog(Base):
 
     __tablename__ = "calibration_log"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     signal_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("signals.id", ondelete="SET NULL")
     )
@@ -169,6 +163,7 @@ class BaseRate(Base):
 
 # ── PRD 2 — Execution Engine ──────────────────────────────────────────────────
 
+
 class TradingWallet(Base):
     """Multi-wallet tracking for stealth execution. PRD 2 §3.2."""
 
@@ -186,9 +181,7 @@ class TradingWallet(Base):
     assigned_categories: Mapped[list | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
-    positions: Mapped[list[Position]] = relationship(
-        "Position", back_populates="wallet"
-    )
+    positions: Mapped[list[Position]] = relationship("Position", back_populates="wallet")
 
 
 class Position(Base):
@@ -196,9 +189,7 @@ class Position(Base):
 
     __tablename__ = "positions"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     market_id: Mapped[str] = mapped_column(String(66), nullable=False)
     wallet_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("trading_wallets.id", ondelete="SET NULL")
@@ -220,9 +211,7 @@ class Position(Base):
     closed_at: Mapped[datetime | None] = mapped_column()
     metadata_: Mapped[dict | None] = mapped_column("metadata", JSONB)
 
-    wallet: Mapped[TradingWallet | None] = relationship(
-        "TradingWallet", back_populates="positions"
-    )
+    wallet: Mapped[TradingWallet | None] = relationship("TradingWallet", back_populates="positions")
 
     __table_args__ = (
         Index("idx_positions_open", "status", postgresql_where="status = 'open'"),
@@ -232,6 +221,7 @@ class Position(Base):
 
 
 # ── PRD 3 — Wallet Intelligence ───────────────────────────────────────────────
+
 
 class TrackedWallet(Base):
     """Discovered and evaluated trader wallets. PRD 3 §2.4."""
@@ -273,9 +263,7 @@ class TrackedWallet(Base):
     last_trade_detected_at: Mapped[datetime | None] = mapped_column()
     last_evaluated_at: Mapped[datetime | None] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        server_default=func.now(), onupdate=func.now()
-    )
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
     metadata_: Mapped[dict | None] = mapped_column("metadata", JSONB)
 
     __table_args__ = (
@@ -293,9 +281,7 @@ class WalletBasket(Base):
 
     __tablename__ = "wallet_baskets"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     category: Mapped[str] = mapped_column(String(50), nullable=False)
     # tech | industry_business | economics_macro
@@ -306,18 +292,12 @@ class WalletBasket(Base):
     combined_sharpe: Mapped[float | None] = mapped_column(Numeric(6, 3))
     wallet_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        server_default=func.now(), onupdate=func.now()
-    )
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
     last_signal_at: Mapped[datetime | None] = mapped_column()
     last_rebalanced_at: Mapped[datetime | None] = mapped_column()
 
-    members: Mapped[list[BasketMember]] = relationship(
-        "BasketMember", back_populates="basket"
-    )
-    signals: Mapped[list[BasketSignal]] = relationship(
-        "BasketSignal", back_populates="basket"
-    )
+    members: Mapped[list[BasketMember]] = relationship("BasketMember", back_populates="basket")
+    signals: Mapped[list[BasketSignal]] = relationship("BasketSignal", back_populates="basket")
 
 
 class BasketMember(Base):
@@ -337,9 +317,7 @@ class BasketMember(Base):
 
     basket: Mapped[WalletBasket] = relationship("WalletBasket", back_populates="members")
 
-    __table_args__ = (
-        UniqueConstraint("basket_id", "wallet_address", name="uq_basket_wallet"),
-    )
+    __table_args__ = (UniqueConstraint("basket_id", "wallet_address", name="uq_basket_wallet"),)
 
 
 class BasketSignal(Base):
@@ -347,9 +325,7 @@ class BasketSignal(Base):
 
     __tablename__ = "basket_signals"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     basket_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("wallet_baskets.id", ondelete="CASCADE")
     )
