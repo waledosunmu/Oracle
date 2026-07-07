@@ -1,0 +1,22 @@
+# Environment
+.env
+.env.local
+
+# Internal AI-development knowledge base (local only — not part of the public repo)
+CONTEXT.md
+PLAN.md
+MEMORY.md
+LESSONS.md
+USER_ACTIONS.md
+docs/roadmap-*.md
+
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
