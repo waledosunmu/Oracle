@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from oracle.signals.matcher import MarketMatch, SignalMatcher
-
+from oracle.signals.matcher import SignalMatcher
 
 MARKETS = [
     {

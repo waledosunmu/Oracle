@@ -1,7 +1,8 @@
 """
 Oracle entry point.
 Run with:  uv run python -m oracle
-           uv run python -m oracle --mode signals   # PRD 1 only
+           uv run python -m oracle --mode market-data   # market data only
+           uv run python -m oracle --mode signals       # signal ingestion only
 """
 
 from __future__ import annotations
@@ -20,8 +21,12 @@ from oracle.redis_client import close_redis, get_redis
 log = get_logger(__name__)
 
 
-async def run_prd1(stop_event: asyncio.Event) -> None:
-    """Start all PRD 1 (Market Data + Signal Intelligence) services."""
+async def run_prd1(stop_event: asyncio.Event, mode: str = "all") -> None:
+    """
+    Start PRD 1 services, wait for the stop signal, then shut them down.
+    Every service follows the same lifecycle: `start()` spawns background
+    tasks and returns; `stop()` cancels them.
+    """
     await get_redis()  # warm up connection pool
 
     from oracle.signals.economic_calendar import EconomicCalendar
@@ -29,18 +34,34 @@ async def run_prd1(stop_event: asyncio.Event) -> None:
     from oracle.signals.rss_fetcher import RSSFetcher
     from oracle.signals.twitter_monitor import TwitterMonitor
 
-    signal_queue = SignalQueue()
-    scheduler = MarketDataScheduler()
-    rss = RSSFetcher(signal_queue)
-    econ = EconomicCalendar(signal_queue)
-    twitter = TwitterMonitor(signal_queue)
+    services: list = []
+    if mode in ("all", "market-data"):
+        services.append(MarketDataScheduler())
+    if mode in ("all", "signals"):
+        signal_queue = SignalQueue()
+        services.extend(
+            [
+                RSSFetcher(signal_queue),
+                EconomicCalendar(signal_queue),
+                TwitterMonitor(signal_queue),
+            ]
+        )
 
-    async with asyncio.TaskGroup() as tg:
-        tg.create_task(scheduler.start(), name="market-data-scheduler")
-        tg.create_task(rss.start(), name="rss-fetcher")
-        tg.create_task(econ.start(), name="economic-calendar")
-        tg.create_task(twitter.start(), name="twitter-monitor")
-        tg.create_task(stop_event.wait(), name="stop-signal")
+    started: list = []
+    try:
+        for service in services:
+            await service.start()
+            started.append(service)
+        log.info("oracle_running", services=[type(s).__name__ for s in started])
+        await stop_event.wait()
+    finally:
+        for service in reversed(started):
+            try:
+                await service.stop()
+            except Exception as exc:
+                log.error(
+                    "service_stop_error", service=type(service).__name__, error=str(exc)
+                )
 
 
 async def main() -> None:
@@ -57,34 +78,42 @@ async def main() -> None:
     log.info(
         "oracle_starting",
         mode=args.mode,
-        env=settings.log_level,
+        log_level=settings.log_level,
         bankroll_phase=settings.bankroll_phase,
     )
 
     stop_event = asyncio.Event()
 
-    def _handle_signal(sig: int, _frame) -> None:  # type: ignore[type-arg]
+    def _handle_signal(sig: int) -> None:
         log.info("shutdown_signal_received", signal=sig)
         stop_event.set()
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, _handle_signal, sig, None)
+        loop.add_signal_handler(sig, _handle_signal, sig)
 
+    exit_code = 0
     try:
-        await run_prd1(stop_event)
-    except* KeyboardInterrupt:
+        await run_prd1(stop_event, mode=args.mode)
+    except KeyboardInterrupt:
         log.info("keyboard_interrupt")
-    except* Exception as eg:
-        for exc in eg.exceptions:
-            log.error("fatal_error", error=str(exc), exc_info=exc)
-        sys.exit(1)
+    except Exception as exc:
+        log.error("fatal_error", error=str(exc), exc_info=exc)
+        exit_code = 1
     finally:
         log.info("oracle_shutting_down")
         await close_redis()
         await close_engine()
         log.info("oracle_stopped")
 
+    if exit_code:
+        sys.exit(exit_code)
+
+
+def main_cli() -> None:
+    """Console-script entry point (see [project.scripts] in pyproject.toml)."""
+    asyncio.run(main())
+
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main_cli()

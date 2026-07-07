@@ -41,12 +41,13 @@ class RSSFetcher:
     def __init__(self, queue: SignalQueue) -> None:
         self._queue = queue
         self._running = False
+        self._tasks: list[asyncio.Task] = []
         self._seen_entry_ids: set[str] = set()
 
     async def start(self) -> None:
-        """Start polling all feeds as asyncio tasks."""
+        """Spawn one polling task per feed and return."""
         self._running = True
-        tasks = [
+        self._tasks = [
             asyncio.create_task(
                 self._poll_feed(name, url, signal_type, interval),
                 name=f"rss-{name}",
@@ -54,10 +55,14 @@ class RSSFetcher:
             for name, url, signal_type, interval in RSS_FEEDS
         ]
         log.info("rss_fetcher_started", feeds=len(RSS_FEEDS))
-        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def stop(self) -> None:
         self._running = False
+        for task in self._tasks:
+            task.cancel()
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._tasks.clear()
 
     async def _poll_feed(
         self,
@@ -132,9 +137,8 @@ class RSSFetcher:
             parts.append(title)
         if summary := entry.get("summary"):
             parts.append(summary)
-        elif content := entry.get("content"):
-            if isinstance(content, list) and content:
-                parts.append(content[0].get("value", ""))
+        elif isinstance(content := entry.get("content"), list) and content:
+            parts.append(content[0].get("value", ""))
         return " ".join(parts)[:2000]
 
     @staticmethod

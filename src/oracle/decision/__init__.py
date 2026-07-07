@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 
 
-class RejectionReason(str, Enum):
+class RejectionReason(StrEnum):
     EDGE_TOO_SMALL = "edge_too_small"
     LOW_CONFIDENCE = "low_confidence"
     MARKET_QUALITY_LOW = "market_quality_low"

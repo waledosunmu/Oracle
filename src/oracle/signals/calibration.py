@@ -12,14 +12,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from oracle.db import get_session
 from oracle.logging import get_logger
 from oracle.models import CalibrationLog
 from oracle.signals.ensemble import ProcessedSignal
-from oracle.signals.llm_estimator import LLMEstimate
 
 log = get_logger(__name__)
 

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from oracle.market_data.clob_client import OrderBook
 from oracle.market_data.quality_scorer import (
     QualityComponents,

@@ -4,9 +4,9 @@ Environment readiness checker.
 Run:  uv run python scripts/check_setup.py
 
 Validates:
-  - PostgreSQL connection + TimescaleDB extension
+  - PostgreSQL connection + TimescaleDB extension + migrated schema
   - Redis connection
-  - Ollama API + required models
+  - Anthropic (Claude) API access
   - Polymarket Gamma API (unauthenticated)
   - Polymarket CLOB API (L1 unauthenticated)
   - FRED API key (if set)
@@ -17,8 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import sys
-import traceback
-from typing import Callable, Coroutine
 
 import httpx
 from sqlalchemy import text
@@ -49,6 +47,13 @@ def _status(symbol: str, label: str, detail: str = "") -> None:
 # ---------------------------------------------------------------------------
 
 
+EXPECTED_TABLES = {
+    "markets", "price_ticks", "signals", "calibration_log", "base_rates",
+    "trading_wallets", "positions", "tracked_wallets", "wallet_baskets",
+    "basket_members", "basket_signals",
+}
+
+
 async def check_postgres() -> bool:
     try:
         async with engine.connect() as conn:
@@ -61,11 +66,38 @@ async def check_postgres() -> bool:
             )
             ts_version = ts_result.scalar()
 
+            # Check the schema actually exists (a stamped-but-empty migration
+            # once passed this script — assert on real tables, not the stamp).
+            tables_result = await conn.execute(
+                text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = 'public'"
+                )
+            )
+            tables = {row[0] for row in tables_result}
+            missing = EXPECTED_TABLES - tables
+
+            hypertable_result = await conn.execute(
+                text(
+                    "SELECT count(*) FROM timescaledb_information.hypertables "
+                    "WHERE hypertable_name = 'price_ticks'"
+                )
+            )
+            is_hypertable = bool(hypertable_result.scalar())
+
         _status(OK, "PostgreSQL", version.split(",")[0] if version else "")
         if ts_version:
             _status(OK, "TimescaleDB", f"v{ts_version}")
         else:
             _status(WARN, "TimescaleDB", "extension not installed — run: make migrate")
+
+        if missing:
+            _status(FAIL, "Schema", f"missing tables {sorted(missing)} — run: make migrate")
+            return False
+        if not is_hypertable:
+            _status(FAIL, "Schema", "price_ticks is not a hypertable — run: make migrate")
+            return False
+        _status(OK, "Schema", f"{len(EXPECTED_TABLES)} tables, price_ticks hypertable")
         return True
     except Exception as exc:
         _status(FAIL, "PostgreSQL", str(exc))
@@ -85,30 +117,31 @@ async def check_redis() -> bool:
         return False
 
 
-async def check_ollama() -> bool:
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"{settings.ollama_host}/api/tags")
-            resp.raise_for_status()
-            models = [m["name"] for m in resp.json().get("models", [])]
+async def check_anthropic() -> bool:
+    import os
 
-        required = [
-            settings.ollama_primary_model,
-            settings.ollama_secondary_model,
-            settings.ollama_fast_model,
-        ]
-        all_ok = True
-        for model in required:
-            # partial match (tag suffix can vary)
-            found = any(model.split(":")[0] in m for m in models)
-            if found:
-                _status(OK, f"Ollama model: {model}")
-            else:
-                _status(WARN, f"Ollama model: {model}", "NOT FOUND — run: ollama pull " + model)
-                all_ok = False
-        return all_ok
+    key_configured = bool(
+        settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY")
+    )
+    try:
+        from anthropic import AsyncAnthropic
+
+        client = AsyncAnthropic(
+            api_key=settings.anthropic_api_key or None, timeout=15.0
+        )
+        model = await client.models.retrieve(settings.llm_primary_model)
+        _status(OK, "Anthropic API", f"primary model: {model.id}")
+        return True
     except Exception as exc:
-        _status(FAIL, "Ollama", str(exc))
+        if not key_configured:
+            _status(
+                WARN,
+                "Anthropic API",
+                "no ANTHROPIC_API_KEY set — signal estimation disabled "
+                "(market data still works)",
+            )
+            return True
+        _status(FAIL, "Anthropic API", str(exc))
         return False
 
 
@@ -178,7 +211,6 @@ def check_sentence_transformers() -> bool:
 
 
 def check_env_file() -> bool:
-    import os
     from pathlib import Path
 
     env_path = Path(__file__).parent.parent / ".env"
@@ -205,7 +237,7 @@ async def run_checks() -> int:
     results.append(await check_redis())
 
     print("\nAI / LLM:")
-    results.append(await check_ollama())
+    results.append(await check_anthropic())
     results.append(check_sentence_transformers())
 
     print("\nExternal APIs:")

@@ -14,8 +14,7 @@ import hashlib
 import json
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
-from typing import Any
+from datetime import datetime
 
 from oracle.config import settings
 from oracle.logging import get_logger
@@ -52,7 +51,9 @@ SOURCE_RELIABILITY: dict[str, float] = {
 class RawSignal:
     """A signal before processing — straight from a source."""
     source: str
-    signal_type: str    # breaking_news | data_release | official_statement | analyst_opinion | rumor | social_sentiment
+    # breaking_news | data_release | official_statement | analyst_opinion
+    # | rumor | social_sentiment
+    signal_type: str
     raw_content: str
     url: str | None = None
     published_at: datetime | None = None
@@ -79,7 +80,7 @@ class RawSignal:
         return json.dumps(d)
 
     @classmethod
-    def from_json(cls, data: str) -> "RawSignal":
+    def from_json(cls, data: str) -> RawSignal:
         d = json.loads(data)
         if d.get("published_at"):
             d["published_at"] = datetime.fromisoformat(d["published_at"])

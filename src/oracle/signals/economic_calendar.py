@@ -9,7 +9,7 @@ and emits signals at the scheduled release time + on actual data publication.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import httpx
 
@@ -43,15 +43,24 @@ class EconomicCalendar:
     def __init__(self, queue: SignalQueue) -> None:
         self._queue = queue
         self._running = False
+        self._task: asyncio.Task | None = None
         self._last_observation_dates: dict[str, str] = {}
 
     async def start(self) -> None:
+        """Spawn the poll loop as a background task and return."""
         self._running = True
+        if not settings.fred_api_key:
+            log.info("economic_calendar_disabled", reason="FRED_API_KEY not set")
+            return
+        self._task = asyncio.create_task(self._poll_loop(), name="economic-calendar")
         log.info("economic_calendar_started", series_count=len(MONITORED_SERIES))
-        await asyncio.create_task(self._poll_loop(), "economic-calendar")
 
     async def stop(self) -> None:
         self._running = False
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
 
     async def _poll_loop(self) -> None:
         """Check for new FRED releases every 5 minutes."""

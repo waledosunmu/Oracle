@@ -16,13 +16,15 @@ from dataclasses import dataclass, field
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
-from oracle.config import settings
 from oracle.logging import get_logger
 
 log = get_logger(__name__)
 
-# Threshold below which a market is considered irrelevant to the signal
-DEFAULT_THRESHOLD = 0.65
+# Threshold below which a market is considered irrelevant to the signal.
+# Calibrated against all-MiniLM-L6-v2: genuinely-related signal↔market pairs
+# score ~0.60-0.62; cross-category noise ≤0.36. 0.65 rejected real matches.
+# Residual false positives are filtered by the LLM fast screen downstream.
+DEFAULT_THRESHOLD = 0.50
 TOP_N = 10  # maximum markets returned per signal
 
 

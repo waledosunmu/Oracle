@@ -22,12 +22,12 @@ dependencies = [
     "httpx>=0.27.0",
     "websockets>=12.0",
     "tenacity>=8.2.0",
-    # Polymarket clients
-    "py-clob-client>=0.15.0",
+    # NOTE: order execution (PRD 2) must use py-clob-client-v2 — the v1 SDK
+    # stopped working at the CLOB V2 cutover (2026-04-28). Added when PRD 2 lands.
     # Embeddings / ML
     "sentence-transformers>=3.0.0",
-    # LLM
-    "ollama>=0.3.0",
+    # LLM — Claude API
+    "anthropic>=0.69.0",
     # News ingestion
     "feedparser>=6.0.0",
     "python-dateutil>=2.9.0",

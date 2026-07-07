@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from oracle.signals.ensemble import ProcessedSignal, SignalEnsemble
+from oracle.signals.ensemble import SignalEnsemble
 from oracle.signals.llm_estimator import LLMEstimate
 from oracle.signals.matcher import MarketMatch
 from oracle.signals.queue import RawSignal
@@ -22,7 +22,9 @@ def _make_raw_signal(content: str = "CPI rises more than expected") -> RawSignal
     )
 
 
-def _make_estimate(prob: float, conf: float, priced_in: bool = False, model: str = "llama3") -> LLMEstimate:
+def _make_estimate(
+    prob: float, conf: float, priced_in: bool = False, model: str = "model-a"
+) -> LLMEstimate:
     return LLMEstimate(
         model_name=model,
         probability=prob,

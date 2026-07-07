@@ -9,10 +9,10 @@ patterns in the order book and wallet activity streams.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 
-class ThreatType(str, Enum):
+class ThreatType(StrEnum):
     WASH_TRADE = "wash_trade"
     SPOOFING = "spoofing"
     FRONT_RUN = "front_run"

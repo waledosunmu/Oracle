@@ -10,10 +10,10 @@ Each section maps to one PRD:
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class OracleConfig(BaseSettings):
@@ -47,14 +47,23 @@ class OracleConfig(BaseSettings):
 
     # ── Telegram (PRD 2) ──────────────────────────────────────────────────────
     telegram_bot_token: str = ""
-    telegram_allowed_user_ids: list[int] = Field(default_factory=list)
+    # NoDecode: skip pydantic-settings' JSON parsing so the comma-separated
+    # env value (or empty string) reaches the validator as a raw string.
+    telegram_allowed_user_ids: Annotated[list[int], NoDecode] = Field(
+        default_factory=list
+    )
 
-    # ── Ollama ────────────────────────────────────────────────────────────────
-    ollama_host: str = "http://localhost:11434"
-    ollama_primary_model: str = "llama3.3:70b-instruct-q4_K_M"
-    ollama_secondary_model: str = "qwen2.5:32b"
-    ollama_fast_model: str = "llama3.1:8b"
-    ollama_timeout_seconds: float = 120.0
+    # ── Anthropic (Claude) — LLM probability estimation ──────────────────────
+    # Empty api key → the SDK resolves credentials from the environment
+    # (ANTHROPIC_API_KEY or an `ant auth login` profile).
+    anthropic_api_key: str = ""
+    # Fast relevance screen — cheap and quick.
+    llm_fast_model: str = "claude-haiku-4-5"
+    # Primary estimator — strongest calibration per dollar.
+    llm_primary_model: str = "claude-sonnet-5"
+    # Secondary estimator — cross-validation for the disagreement check.
+    llm_secondary_model: str = "claude-haiku-4-5"
+    llm_timeout_seconds: float = 60.0
 
     # ── External APIs ─────────────────────────────────────────────────────────
     fred_api_key: str = ""
@@ -63,7 +72,8 @@ class OracleConfig(BaseSettings):
     # ── Signal Processing (PRD 1 §3) ──────────────────────────────────────────
     signal_rate_limit_per_hour: int = 60
     signal_dedup_ttl_seconds: int = 21600  # 6 hours
-    signal_match_threshold: float = 0.65   # cosine similarity for market matching
+    signal_match_threshold: float = 0.50   # cosine similarity for market matching
+    # (calibrated for all-MiniLM-L6-v2 — relevant pairs score ~0.6, noise ≤0.36)
     signal_fast_screen_threshold: float = 0.30  # minimum fast-screen relevance to proceed
     signal_llm_disagreement_threshold: float = 0.15  # flag human review if >15pp spread
 
@@ -133,7 +143,11 @@ class OracleConfig(BaseSettings):
 
     @field_validator("telegram_allowed_user_ids", mode="before")
     @classmethod
-    def _parse_user_ids(cls, v: str | list) -> list[int]:
+    def _parse_user_ids(cls, v: str | int | list) -> list[int]:
+        # pydantic-settings JSON-parses env values for complex types first,
+        # so a single ID like "123456789" arrives here as an int.
+        if isinstance(v, int):
+            return [v]
         if isinstance(v, str):
             return [int(x.strip()) for x in v.split(",") if x.strip()]
         return v

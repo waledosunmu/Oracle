@@ -2,7 +2,7 @@
 
 Automated Polymarket prediction market trading system.
 
-Oracle monitors market data, ingests news signals, estimates probabilities with local LLMs, and (in later phases) executes trades autonomously on the Polymarket CLOB.
+Oracle monitors market data, ingests news signals, estimates probabilities with a Claude model ensemble, and (in later phases) executes trades on the Polymarket CLOB.
 
 ---
 
@@ -32,7 +32,7 @@ Oracle monitors market data, ingests news signals, estimates probabilities with 
    + TimescaleDB         (signal queue, cache)
 ```
 
-**Stack:** Python 3.12 · asyncio · SQLAlchemy (async) · Alembic · structlog · httpx · websockets · sentence-transformers · Ollama (local LLMs) · pydantic-settings
+**Stack:** Python 3.12 · asyncio · SQLAlchemy (async) · Alembic · structlog · httpx · websockets · sentence-transformers · Claude API (Anthropic) · pydantic-settings
 
 ---
 
@@ -42,7 +42,7 @@ Oracle monitors market data, ingests news signals, estimates probabilities with 
 |---|---|
 | Docker + Docker Compose | PostgreSQL 16 + TimescaleDB + Redis 7 |
 | [uv](https://docs.astral.sh/uv/) | Python package manager |
-| [Ollama](https://ollama.com) | Local LLM inference |
+| Anthropic API key | Claude models for signal probability estimation |
 | Python 3.12 | Managed by uv |
 
 ---
@@ -51,11 +51,12 @@ Oracle monitors market data, ingests news signals, estimates probabilities with 
 
 ```bash
 # 1. Clone and enter the project
-cd /Users/waledosunmu/Documents/personal_projects/oracle
+git clone https://github.com/waledosunmu/Oracle.git && cd Oracle
 
 # 2. Copy and configure environment
 cp .env.example .env
-# Edit .env — DB/Redis defaults work out of the box with docker-compose
+# Edit .env — DB/Redis defaults work out of the box with docker-compose.
+# Set ANTHROPIC_API_KEY to enable signal probability estimation.
 
 # 3. Install dependencies
 uv sync --extra dev
@@ -66,15 +67,10 @@ make up
 # 5. Run database migrations
 make migrate
 
-# 6. Pull Ollama models
-ollama pull llama3.3:70b-instruct-q4_K_M
-ollama pull qwen2.5:32b
-ollama pull llama3.1:8b
-
-# 7. Validate setup
+# 6. Validate setup
 uv run python scripts/check_setup.py
 
-# 8. Run
+# 7. Run
 make run
 ```
 
@@ -123,7 +119,7 @@ src/oracle/
 │   ├── economic_calendar.py
 │   ├── twitter_monitor.py  # stub — requires X API
 │   ├── matcher.py
-│   ├── llm_estimator.py
+│   ├── llm_estimator.py   # Claude two-stage estimation
 │   ├── ensemble.py
 │   └── calibration.py
 ├── decision/            # PRD 2 — stub
@@ -145,9 +141,11 @@ All settings live in `.env` (see `.env.example`). Key variables:
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string |
 | `REDIS_URL` | Redis connection string |
+| `ANTHROPIC_API_KEY` | Claude API key for probability estimation |
+| `LLM_PRIMARY_MODEL` | Primary estimator (default: `claude-sonnet-5`) |
+| `LLM_FAST_MODEL` / `LLM_SECONDARY_MODEL` | Screen + cross-check models (default: `claude-haiku-4-5`) |
 | `POLYMARKET_PRIVATE_KEY` | EVM private key for CLOB L2 order signing (PRD 2) |
-| `POLYMARKET_API_KEY/SECRET/PASSPHRASE` | CLOB API credentials |
-| `OLLAMA_HOST` | Ollama base URL (default: `http://localhost:11434`) |
+| `POLYMARKET_API_KEY/SECRET/PASSPHRASE` | CLOB API credentials (PRD 2) |
 | `FRED_API_KEY` | FRED API key for economic calendar signals |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (PRD 2) |
 | `TRADING_MODE` | `manual` · `semi_auto` · `full_auto` |
@@ -155,18 +153,13 @@ All settings live in `.env` (see `.env.example`). Key variables:
 
 ---
 
-## Knowledge Base
+## Documentation
 
-Cross-session documentation lives in the repo root:
+`docs/api-reference.md` — condensed Polymarket API reference.
 
-| File | Purpose |
-|---|---|
-| `CONTEXT.md` | Permanent project context — Polymarket API summary, design decisions, risk parameters |
-| `PLAN.md` | Implementation roadmap with checked-off progress |
-| `MEMORY.md` | Session state — what's done, what's next, blockers |
-| `LESSONS.md` | Design decisions and gotchas captured as they're discovered |
-| `USER_ACTIONS.md` | Manual steps required from the user, organised by phase |
-| `docs/api-reference.md` | Condensed Polymarket API reference |
+(Internal AI-assisted-development notes — `CONTEXT.md`, `PLAN.md`, `MEMORY.md`,
+`LESSONS.md`, `USER_ACTIONS.md`, `docs/roadmap-*.md` — are local-only and
+gitignored.)
 
 ---
 
