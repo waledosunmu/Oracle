@@ -9,9 +9,11 @@ Usage:
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
+from datetime import datetime
 
+from sqlalchemy import DateTime
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -23,7 +25,13 @@ from oracle.config import settings
 
 
 class Base(DeclarativeBase):
-    """Declarative base for all ORM models."""
+    """Declarative base for all ORM models.
+
+    All ``Mapped[datetime]`` columns map to TIMESTAMPTZ — matching the
+    migration DDL and the timezone-aware datetimes used at runtime.
+    """
+
+    type_annotation_map = {datetime: DateTime(timezone=True)}
 
 
 engine = create_async_engine(

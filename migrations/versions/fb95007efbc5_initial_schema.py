@@ -52,15 +52,18 @@ def upgrade() -> None:
     op.create_index("idx_markets_end_date", "markets", ["end_date"])
 
     # ── PRD 1: price_ticks (TimescaleDB hypertable) ───────────────────────────
+    # NOTE: TimescaleDB requires the partitioning column ("timestamp") to be
+    # part of every unique constraint, so the PK is composite (id, timestamp).
     op.create_table(
         "price_ticks",
-        sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+        sa.Column("id", sa.BigInteger, sa.Identity(), nullable=False),
         sa.Column("market_id", sa.String(66), nullable=False),
         sa.Column("token_id", sa.String(80), nullable=False),
         sa.Column("price", sa.Numeric(8, 4), nullable=False),
         sa.Column("side", sa.String(4)),
         sa.Column("size", sa.Numeric(18, 2)),
         sa.Column("timestamp", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", "timestamp"),
     )
     op.create_index("idx_price_ticks_market", "price_ticks", ["market_id", "timestamp"])
     # Convert to TimescaleDB hypertable partitioned by timestamp
@@ -111,7 +114,11 @@ def upgrade() -> None:
             primary_key=True,
             server_default=sa.text("gen_random_uuid()"),
         ),
-        sa.Column("signal_id", postgresql.UUID(as_uuid=True)),
+        sa.Column(
+            "signal_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("signals.id", ondelete="SET NULL"),
+        ),
         sa.Column("model_name", sa.String(100), nullable=False),
         sa.Column("market_id", sa.String(66), nullable=False),
         sa.Column("estimated_probability", sa.Numeric(5, 4), nullable=False),
@@ -300,7 +307,11 @@ def upgrade() -> None:
         sa.Column("entry_price_high", sa.Numeric(6, 4)),
         sa.Column("market_price_at_signal", sa.Numeric(6, 4)),
         sa.Column("traded", sa.Boolean, server_default="false"),
-        sa.Column("position_id", postgresql.UUID(as_uuid=True)),
+        sa.Column(
+            "position_id",
+            postgresql.UUID(as_uuid=True),
+            sa.ForeignKey("positions.id", ondelete="SET NULL"),
+        ),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()")),
         sa.Column("expires_at", sa.DateTime(timezone=True)),
     )
@@ -323,14 +334,3 @@ def downgrade() -> None:
     op.drop_table("signals")
     op.drop_table("price_ticks")
     op.drop_table("markets")
-
-
-
-def upgrade() -> None:
-    """Upgrade schema."""
-    pass
-
-
-def downgrade() -> None:
-    """Downgrade schema."""
-    pass

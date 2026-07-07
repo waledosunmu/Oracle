@@ -14,9 +14,10 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
-    Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     Numeric,
@@ -29,7 +30,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
 from oracle.db import Base
-
 
 # ── PRD 1 — Market Data ───────────────────────────────────────────────────────
 
@@ -71,17 +71,19 @@ class Market(Base):
 
 class PriceTick(Base):
     """Real-time price ticks from CLOB WebSocket. PRD 1 §2.1.2.
-    Converted to a TimescaleDB hypertable in the migration."""
+    Converted to a TimescaleDB hypertable in the migration.
+    PK is composite (id, timestamp) — TimescaleDB requires the partitioning
+    column in every unique constraint."""
 
     __tablename__ = "price_ticks"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     market_id: Mapped[str] = mapped_column(String(66), nullable=False)
     token_id: Mapped[str] = mapped_column(String(80), nullable=False)
     price: Mapped[float] = mapped_column(Numeric(8, 4), nullable=False)
     side: Mapped[str | None] = mapped_column(String(4))  # YES / NO
     size: Mapped[float | None] = mapped_column(Numeric(18, 2))
-    timestamp: Mapped[datetime] = mapped_column(nullable=False)
+    timestamp: Mapped[datetime] = mapped_column(primary_key=True)
 
     __table_args__ = (
         Index("idx_price_ticks_market", "market_id", "timestamp"),
@@ -184,7 +186,7 @@ class TradingWallet(Base):
     assigned_categories: Mapped[list | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
-    positions: Mapped[list["Position"]] = relationship(
+    positions: Mapped[list[Position]] = relationship(
         "Position", back_populates="wallet"
     )
 
@@ -218,7 +220,7 @@ class Position(Base):
     closed_at: Mapped[datetime | None] = mapped_column()
     metadata_: Mapped[dict | None] = mapped_column("metadata", JSONB)
 
-    wallet: Mapped["TradingWallet | None"] = relationship(
+    wallet: Mapped[TradingWallet | None] = relationship(
         "TradingWallet", back_populates="positions"
     )
 
@@ -310,10 +312,10 @@ class WalletBasket(Base):
     last_signal_at: Mapped[datetime | None] = mapped_column()
     last_rebalanced_at: Mapped[datetime | None] = mapped_column()
 
-    members: Mapped[list["BasketMember"]] = relationship(
+    members: Mapped[list[BasketMember]] = relationship(
         "BasketMember", back_populates="basket"
     )
-    signals: Mapped[list["BasketSignal"]] = relationship(
+    signals: Mapped[list[BasketSignal]] = relationship(
         "BasketSignal", back_populates="basket"
     )
 
@@ -333,7 +335,7 @@ class BasketMember(Base):
     added_at: Mapped[datetime] = mapped_column(server_default=func.now())
     weight: Mapped[float] = mapped_column(Numeric(4, 3), default=1.0)
 
-    basket: Mapped["WalletBasket"] = relationship("WalletBasket", back_populates="members")
+    basket: Mapped[WalletBasket] = relationship("WalletBasket", back_populates="members")
 
     __table_args__ = (
         UniqueConstraint("basket_id", "wallet_address", name="uq_basket_wallet"),
@@ -367,7 +369,7 @@ class BasketSignal(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     expires_at: Mapped[datetime | None] = mapped_column()
 
-    basket: Mapped["WalletBasket"] = relationship("WalletBasket", back_populates="signals")
+    basket: Mapped[WalletBasket] = relationship("WalletBasket", back_populates="signals")
 
     __table_args__ = (
         Index("idx_basket_signals_market", "market_id", "created_at"),
